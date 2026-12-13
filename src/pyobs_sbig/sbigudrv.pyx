@@ -8,6 +8,7 @@ import numpy as np
 cimport numpy as np
 np.import_array()
 
+from libcpp.string cimport string
 from .sbigudrv cimport *
 
 
@@ -234,6 +235,33 @@ cdef class SBIGCam:
         if res != 0:
             raise ValueError(self.obj.GetErrorString(res))
         return enabled == 1, temp, setpoint, power
+
+    @property
+    def camera_type(self) -> str:
+        """Model of the linked camera, e.g. "ST-8"."""
+        return self.obj.GetCameraTypeString().decode()
+
+    @property
+    def camera_info(self) -> dict:
+        """Camera info as reported by the driver, e.g. "Camera Type", "Camera Name", "Firmware Version" and
+        "Serial Number" (if the camera has one)."""
+        cdef string text
+
+        # the driver stops at the first request the camera rejects, but keeps what it has collected until then (the
+        # STF-8300 rejects a later one with "Bad Parameter"), so an error only counts if nothing was collected
+        res = self.obj.GetFormattedCameraInfo(text, False)
+
+        # lines are separated by \r, and each has the form "<key>:\t<value>"; the first is just a heading
+        info = {}
+        for line in text.decode(errors="replace").split("\r"):
+            if ":" not in line:
+                continue
+            key, _, value = line.partition(":")
+            if value.strip():
+                info[key.strip()] = value.strip()
+        if res != 0 and not info:
+            raise ValueError(self.obj.GetErrorString(res))
+        return info
 
     def abort(self):
         # abort exposure

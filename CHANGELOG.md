@@ -9,6 +9,11 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+- `SBIGCam.camera_type` (model string) and `SBIGCam.camera_info` (dict with serial number, firmware and more) in the
+  binding. `GetFormattedCameraInfo` fails with `Bad Parameter` on the STF-8300 after it has written the serial number,
+  so `camera_info` keeps what was collected and raises only if nothing came back.
+- `tools/characterize.py` and a first characterization of an STF-8300 in `characterization/`.
+
 ## [2.2.0] - 2026-11-17
 
 - The GUI writes a FITS header into the frames it saves (it was empty). `SbigCamera` and the GUI build the header cards
