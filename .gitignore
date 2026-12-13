@@ -33,3 +33,7 @@ dmypy.json
 
 # OS
 .DS_Store
+
+# characterization: cutouts and logs are not kept, data, images and READMEs are
+characterization/**/frames/
+characterization/**/*.log

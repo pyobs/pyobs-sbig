@@ -1,0 +1,34 @@
+{
+ "model": "STF-8300",
+ "serial": "83F011060",
+ "info": {
+  "Camera Type": "STF-8300 with ABG",
+  "Camera Name": "SBIG STF-8300 CCD Camera",
+  "Firmware Version": "2.63",
+  "Serial Number": "83F011060",
+  "A/D Resolution": "16 Bits",
+  "CCD Temperature": "20.05 Degrees C",
+  "Ambient Temp.": "25.00 Degrees C",
+  "Number of Pixels": "3352 x 2532",
+  "Pixel Size": "5.40 x 5.40 microns",
+  "Electronic Gain": "0.37 e-/ADU",
+  "CCD Type": "Full Frame CCD",
+  "Electronic Shutter": "No",
+  "Frame Buffer": "Yes, Camera has Frame Buffer",
+  "Driver Info": "libsbigudrv Ver 4.74-LINUX",
+  "SBIGCam Class": "Version 1.33"
+ },
+ "full_frame": [
+  0,
+  0,
+  3352,
+  2532
+ ],
+ "roi": 1024,
+ "cooling": {
+  "enabled": false,
+  "temp": 20.0461548421127,
+  "setpoint": 21.117105678605903,
+  "power": 0.0
+ }
+}
