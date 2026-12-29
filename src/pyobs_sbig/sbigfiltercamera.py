@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import threading
 import time
 from typing import Any
 
@@ -148,17 +149,17 @@ class SbigFilterCamera(SbigCamera, MotionStatusMixin, IFilters):
         if filter_name not in filters:
             raise exc.InvalidArgumentError(f"Unknown filter: {filter_name}")
 
-        # there already?
-        position, status = await self._run_blocking_or_raise(self._cam.get_filter_position_and_status)
-        if position == filters[filter_name] and status == FilterWheelStatus.IDLE:
-            log.info("Filter changed.")
-            return
-
-        # set status
-        await self._change_motion_status(MotionStatus.SLEWING, interface="IFilters")
-
-        # acquire the shared camera lock (so the move can't overlap an exposure) and the motion lock
+        # the whole move holds the shared camera lock, so it can't overlap an exposure or a readout
         async with self._lock_cam:
+            # there already?
+            position, status = await self._run_blocking_or_raise(self._cam.get_filter_position_and_status)
+            if position == filters[filter_name] and status == FilterWheelStatus.IDLE:
+                log.info("Filter changed.")
+                return
+
+            # set status
+            await self._change_motion_status(MotionStatus.SLEWING, interface="IFilters")
+
             async with LockWithAbort(self._lock_motion, self._abort_motion):
                 # set it
                 log.info("Changing filter to %s...", filter_name)
@@ -172,16 +173,21 @@ class SbigFilterCamera(SbigCamera, MotionStatusMixin, IFilters):
                 # wait for it -- runs the whole poll loop as a single blocking call (see
                 # SbigCamera._run_blocking), rather than polling get_filter_position_and_status()
                 # every 100ms directly on the event loop
+                given_up = threading.Event()
+
                 def _wait() -> bool:
                     while True:
                         position, status = self._cam.get_filter_position_and_status()
                         if position == target and status == FilterWheelStatus.IDLE:
                             return False
-                        if self._abort_motion.is_set():
+                        if self._abort_motion.is_set() or given_up.is_set():
                             return True
                         time.sleep(0.1)
 
-                aborted = await self._run_blocking_or_raise(_wait, timeout=_FILTER_WAIT_TIMEOUT)
+                try:
+                    aborted = await self._run_blocking_or_raise(_wait, timeout=_FILTER_WAIT_TIMEOUT)
+                finally:
+                    given_up.set()  # after a timeout, the thread would poll the camera forever
                 if aborted:
                     raise exc.AbortedError("Filter change aborted.")
 

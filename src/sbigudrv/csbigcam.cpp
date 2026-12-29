@@ -565,8 +565,9 @@ string CSBIGCam::GetErrorString(PAR_ERROR err)
 	string s;
 	
 	gesp.errorNo = err;
-	SBIGUnivDrvCommand(CC_GET_ERROR_STRING, &gesp, &gesr);
-	s = gesr.errorString;
+	// the results are not set if this fails, e.g. because the driver is not open
+	if (SBIGUnivDrvCommand(CC_GET_ERROR_STRING, &gesp, &gesr) == CE_NO_ERROR)
+		s = gesr.errorString;
 	return s;
 }
 

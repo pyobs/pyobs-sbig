@@ -9,6 +9,19 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-30
+
+- Calls to the SBIG driver no longer block the whole module. Until now only the readout ran in parallel, so the module
+  froze for about 4 s per frame on an STL-6303, and the timeouts for a hung camera could not work.
+- Only one call at a time goes to the driver. A call that waits more than 60 s for another one fails with an error.
+- `set_filter` waits for a running exposure before it asks for the filter position, also if the filter is already in
+  place.
+- Aborting an exposure closes the shutter. It stayed open until the requested exposure time was over or the next exposure
+  started.
+- After a timeout, the module stops asking the camera for the exposure or filter status.
+- Errors while checking an exposure show the message of the driver instead of a `TypeError`, and errors without a message
+  show their number.
+
 ## [2.3.1] - 2026-12-29
 
 - `Sbig6303eCamera` writes the measured gain of an STL-6303 (1.46, 2.39 and 2.37 e-/ADU at 1x1, 2x2 and 3x3) as

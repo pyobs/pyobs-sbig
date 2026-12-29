@@ -102,7 +102,31 @@ cdef class SBIGImg:
         return arr.reshape(height, width)
 
 
+# Seconds to wait for another call into the driver. Longer than any healthy call: a full readout of an STL-6303 takes 17 s.
+DRIVER_LOCK_TIMEOUT = 60.0
+
+
+class DriverLock:
+    """Lets only one thread at a time into the driver, and gives up if a call in another thread never returns."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+
+    def __enter__(self):
+        if not self._lock.acquire(timeout=DRIVER_LOCK_TIMEOUT):
+            raise TimeoutError(f"SBIG driver still busy with another call after {DRIVER_LOCK_TIMEOUT:.0f}s.")
+
+    def __exit__(self, *args):
+        self._lock.release()
+
+
 cdef class SBIGCam:
+    """Wrapper for CSBIGCam.
+
+    Calls that talk to the driver release the GIL, so a slow or hung camera does not block other Python threads (like
+    the event loop of the module). The driver is not reentrant, so they also take a lock.
+    """
+
     cdef CSBIGCam* obj
     cdef object aborted
     cdef object lock
@@ -112,11 +136,16 @@ cdef class SBIGCam:
 
     def __init__(self):
         self.aborted = False
-        self.lock = threading.Lock()
+        self.lock = DriverLock()
 
     def __dealloc__(self):
         if self.obj != NULL:
             del self.obj
+
+    cdef object _error(self, PAR_ERROR res, str prefix=""):
+        # exception with the message of the driver, call it with the lock held
+        message = self.obj.GetErrorString(res).decode(errors="replace")
+        return ValueError(prefix + (message or f"SBIG driver error {res}"))
 
     def close(self):
         """Close the camera device and driver.
@@ -124,13 +153,20 @@ cdef class SBIGCam:
         The C++ destructor does this too (via __dealloc__), but closing explicitly lets callers
         release the link without waiting for the GC to collect the object.
         """
-        self.obj.CloseDevice()
-        self.obj.CloseDriver()
+        cdef CSBIGCam* cam = self.obj
+        with self.lock:
+            with nogil:
+                cam.CloseDevice()
+                cam.CloseDriver()
 
     def establish_link(self):
-        res = self.obj.EstablishLink()
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+        cdef CSBIGCam* cam = self.obj
+        cdef PAR_ERROR res
+        with self.lock:
+            with nogil:
+                res = cam.EstablishLink()
+            if res != 0:
+                raise self._error(res)
 
     @property
     def sensor(self) -> ActiveSensor:
@@ -153,11 +189,15 @@ cdef class SBIGCam:
         # define width and height
         cdef int width = 0
         cdef int height = 0
+        cdef CSBIGCam* cam = self.obj
+        cdef PAR_ERROR res
 
         # call library
-        res = self.obj.GetFullFrame(width, height)
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+        with self.lock:
+            with nogil:
+                res = cam.GetFullFrame(width, height)
+            if res != 0:
+                raise self._error(res)
         return 0, 0, width, height
 
     @property
@@ -211,17 +251,27 @@ cdef class SBIGCam:
     @property
     def temperature(self):
         cdef double temp = 0
+        cdef CSBIGCam* cam = self.obj
+        cdef PAR_ERROR res
 
         # get temp
-        res = self.obj.GetCCDTemperature(temp)
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+        with self.lock:
+            with nogil:
+                res = cam.GetCCDTemperature(temp)
+            if res != 0:
+                raise self._error(res)
         return temp
 
     def set_cooling(self, enable: bool, setpoint: float):
-        res = self.obj.SetTemperatureRegulation(enable, setpoint)
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+        cdef CSBIGCam* cam = self.obj
+        cdef MY_LOGICAL c_enable = enable
+        cdef double c_setpoint = setpoint
+        cdef PAR_ERROR res
+        with self.lock:
+            with nogil:
+                res = cam.SetTemperatureRegulation(c_enable, c_setpoint)
+            if res != 0:
+                raise self._error(res)
 
     def get_cooling(self):
         # define vars
@@ -229,27 +279,43 @@ cdef class SBIGCam:
         cdef double temp = 0.
         cdef double setpoint = 0.
         cdef double power = 0.
+        cdef CSBIGCam* cam = self.obj
+        cdef PAR_ERROR res
 
         # get it
-        res = self.obj.QueryTemperatureStatus(enabled, temp, setpoint, power)
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+        with self.lock:
+            with nogil:
+                res = cam.QueryTemperatureStatus(enabled, temp, setpoint, power)
+            if res != 0:
+                raise self._error(res)
         return enabled == 1, temp, setpoint, power
 
     @property
     def camera_type(self) -> str:
         """Model of the linked camera, e.g. "ST-8"."""
-        return self.obj.GetCameraTypeString().decode()
+        cdef CSBIGCam* cam = self.obj
+        cdef string text
+        with self.lock:
+            with nogil:
+                text = cam.GetCameraTypeString()
+        return text.decode()
 
     @property
     def camera_info(self) -> dict:
         """Camera info as reported by the driver, e.g. "Camera Type", "Camera Name", "Firmware Version" and
         "Serial Number" (if the camera has one)."""
         cdef string text
+        cdef CSBIGCam* cam = self.obj
+        cdef PAR_ERROR res
+        error = None
 
         # the driver stops at the first request the camera rejects, but keeps what it has collected until then (the
         # STF-8300 rejects a later one with "Bad Parameter"), so an error only counts if nothing was collected
-        res = self.obj.GetFormattedCameraInfo(text, False)
+        with self.lock:
+            with nogil:
+                res = cam.GetFormattedCameraInfo(text, 0)
+            if res != 0:
+                error = self._error(res)
 
         # lines are separated by \r, and each has the form "<key>:\t<value>"; the first is just a heading
         info = {}
@@ -259,8 +325,8 @@ cdef class SBIGCam:
             key, _, value = line.partition(":")
             if value.strip():
                 info[key.strip()] = value.strip()
-        if res != 0 and not info:
-            raise ValueError(self.obj.GetErrorString(res))
+        if error is not None and not info:
+            raise error
         return info
 
     def abort(self):
@@ -271,83 +337,110 @@ cdef class SBIGCam:
         return self.aborted
 
     def start_exposure(self, img: SBIGImg, shutter: bool):
-         # define vars
-        cdef MY_LOGICAL complete = 0
+        # define vars
+        cdef CSBIGCam* cam = self.obj
+        cdef CSBIGImg* c_img = img.obj
+        cdef PAR_ERROR res
 
         # not aborted
         self.aborted = False
 
-        # get mode
-        mode = SBIG_DARK_FRAME.SBDF_LIGHT_ONLY if shutter else SBIG_DARK_FRAME.SBDF_DARK_ONLY
+        # get mode and shutter command
+        cdef SBIG_DARK_FRAME mode = SBIG_DARK_FRAME.SBDF_LIGHT_ONLY if shutter else SBIG_DARK_FRAME.SBDF_DARK_ONLY
+        cdef SHUTTER_COMMAND shutter_cmd = (
+            SHUTTER_COMMAND.SC_OPEN_SHUTTER if shutter else SHUTTER_COMMAND.SC_CLOSE_SHUTTER
+        )
 
-        # do setup
-        res = self.obj.GrabSetup(img.obj, mode)
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+        with self.lock:
+            # do setup
+            with nogil:
+                res = cam.GrabSetup(c_img, mode)
+            if res != 0:
+                raise self._error(res)
 
-        # end current exposure, if any
-        res = self.obj.EndExposure()
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+            # end current exposure, if any
+            with nogil:
+                res = cam.EndExposure()
+            if res != 0:
+                raise self._error(res)
 
-        # start exposure
-        shutter_cmd = SHUTTER_COMMAND.SC_OPEN_SHUTTER if shutter else  SHUTTER_COMMAND.SC_CLOSE_SHUTTER
-        res = self.obj.StartExposure(shutter_cmd)
-        if res != 0:
-            raise ValueError('Could not start exposure: ' + str(self.obj.GetErrorString(res)))
+            # start exposure
+            with nogil:
+                res = cam.StartExposure(shutter_cmd)
+            if res != 0:
+                raise self._error(res, "Could not start exposure: ")
 
     def has_exposure_finished(self):
-         # define vars
+        # define vars
         cdef MY_LOGICAL complete = 0
+        cdef CSBIGCam* cam = self.obj
+        cdef PAR_ERROR res
 
         # is complete?
-        res = self.obj.IsExposureComplete(complete)
-        if res != 0:
-            raise ValueError('Could not get exposure status: ' + self.obj.GetErrorString(res))
-
-        # break on error or if complete or aborted
-        return res != 0 or complete
+        with self.lock:
+            with nogil:
+                res = cam.IsExposureComplete(complete)
+            if res != 0:
+                raise self._error(res, "Could not get exposure status: ")
+        return complete != 0
 
     def end_exposure(self):
-        res = self.obj.EndExposure()
-        if res != 0:
-            raise ValueError('Could not end exposure: ' + str(self.obj.GetErrorString(res)))
-
-    @staticmethod
-    cdef int _readout(CSBIGCam *cam, CSBIGImg *img, SBIG_DARK_FRAME mode) nogil:
-        cdef int res = cam.Readout(img, mode)
-        return res
+        cdef CSBIGCam* cam = self.obj
+        cdef PAR_ERROR res
+        with self.lock:
+            with nogil:
+                res = cam.EndExposure()
+            if res != 0:
+                raise self._error(res, "Could not end exposure: ")
 
     def readout(self, img: SBIGImg, shutter: bool):
         # get mode
         cdef SBIG_DARK_FRAME mode = SBIG_DARK_FRAME.SBDF_LIGHT_ONLY if shutter else SBIG_DARK_FRAME.SBDF_DARK_ONLY
-        cdef int res = 0
+        cdef CSBIGCam* cam = self.obj
+        cdef CSBIGImg* c_img = img.obj
+        cdef PAR_ERROR res
 
         # do readout
-        with nogil:
-            res = int(SBIGCam._readout(self.obj, img.obj, mode))
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(int(res)))
+        with self.lock:
+            with nogil:
+                res = cam.Readout(c_img, mode)
+            if res != 0:
+                raise self._error(res)
 
     def set_filter_wheel(self, wheel: FilterWheelModel, com_port: FilterWheelComPort = FilterWheelComPort.COM1):
-        res = self.obj.SetCFWModel(wheel.value, com_port.value)
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+        cdef CSBIGCam* cam = self.obj
+        cdef CFW_MODEL_SELECT c_wheel = wheel.value
+        cdef CFW_COM_PORT c_port = com_port.value
+        cdef PAR_ERROR res
+        with self.lock:
+            with nogil:
+                res = cam.SetCFWModel(c_wheel, c_port)
+            if res != 0:
+                raise self._error(res)
 
     def set_filter(self, position: FilterWheelPosition):
-        res = self.obj.SetCFWPosition(position.value)
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+        cdef CSBIGCam* cam = self.obj
+        cdef CFW_POSITION c_position = position.value
+        cdef PAR_ERROR res
+        with self.lock:
+            with nogil:
+                res = cam.SetCFWPosition(c_position)
+            if res != 0:
+                raise self._error(res)
 
     def get_filter_position_and_status(self):
         # define vars
         cdef CFW_POSITION position = CFW_POSITION.CFWP_UNKNOWN
         cdef CFW_STATUS status = CFW_STATUS.CFWS_UNKNOWN
+        cdef CSBIGCam* cam = self.obj
+        cdef PAR_ERROR res
 
         # request from driver
-        res = self.obj.GetCFWPositionAndStatus(position, status)
-        if res != 0:
-            raise ValueError(self.obj.GetErrorString(res))
+        with self.lock:
+            with nogil:
+                res = cam.GetCFWPositionAndStatus(position, status)
+            if res != 0:
+                raise self._error(res)
 
         # parse it, since for whatever reason, position can be a value not defined in CFW_POSITION...
         try:
