@@ -86,6 +86,42 @@ async def test_run_blocking_times_out() -> None:
 
 
 @pytest.mark.asyncio
+async def test_run_blocking_ignores_a_call_that_returns_after_the_timeout() -> None:
+    errors: list[dict[str, object]] = []
+    asyncio.get_running_loop().set_exception_handler(lambda loop, context: errors.append(context))
+    release = threading.Event()
+
+    def slow() -> None:
+        release.wait()
+
+    assert await SbigCamera._run_blocking(slow, timeout=0.01) is False
+    release.set()
+    await asyncio.sleep(0.05)
+    assert errors == []
+
+
+@pytest.mark.asyncio
+async def test_exposure_that_never_finishes_stops_polling(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+
+    from pyobs_sbig import sbigcamera
+
+    monkeypatch.setattr(sbigcamera, "_EXPOSURE_WAIT_MARGIN", 0.1)
+    camera = SbigCamera()
+    camera._cam = MagicMock()
+    camera._cam.has_exposure_finished.return_value = False
+    camera._img = MagicMock()
+    with pytest.raises(TimeoutError):
+        await camera._expose(0.0, False, asyncio.Event())
+    await asyncio.sleep(0.1)
+    polls = camera._cam.has_exposure_finished.call_count
+    assert polls > 0
+    await asyncio.sleep(0.1)
+    assert camera._cam.has_exposure_finished.call_count == polls
+    assert not camera._lock_cam.locked()
+
+
+@pytest.mark.asyncio
 async def test_run_blocking_or_raise_returns_value() -> None:
     camera = SbigCamera()
     assert await camera._run_blocking_or_raise(lambda: 42) == 42

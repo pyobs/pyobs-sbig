@@ -172,32 +172,31 @@ cdef extern from "csbigcam.h":
 
         # Driver/Device Routines
         PAR_ERROR OpenDriver()
-        PAR_ERROR CloseDriver()
+        PAR_ERROR CloseDriver() nogil
         #PAR_ERROR OpenDevice(OpenDeviceParams odp)
-        PAR_ERROR CloseDevice()
+        PAR_ERROR CloseDevice() nogil
         #PAR_ERROR GetDriverInfo(DRIVER_REQUEST request, GetDriverInfoResults0 &gdir)
 
         # High-Level Exposure Related Commands
-        PAR_ERROR GrabSetup(CSBIGImg *pImg, SBIG_DARK_FRAME dark)
+        PAR_ERROR GrabSetup(CSBIGImg *pImg, SBIG_DARK_FRAME dark) nogil
         PAR_ERROR GrabMain (CSBIGImg *pImg, SBIG_DARK_FRAME dark)
         PAR_ERROR GrabImage(CSBIGImg *pImg, SBIG_DARK_FRAME dark)
         #void 	  GetGrabState(GRAB_STATE &grabState, double &percentComplete)
         PAR_ERROR Readout  (CSBIGImg *pImg, SBIG_DARK_FRAME dark) nogil
 
         # Low-Level Exposure Related Commands
-        PAR_ERROR StartExposure(SHUTTER_COMMAND shutterState)
-        PAR_ERROR EndExposure()
-        PAR_ERROR IsExposureComplete(MY_LOGICAL &complete)
+        PAR_ERROR StartExposure(SHUTTER_COMMAND shutterState) nogil
+        PAR_ERROR EndExposure() nogil
+        PAR_ERROR IsExposureComplete(MY_LOGICAL &complete) nogil
         #PAR_ERROR StartReadout(StartReadoutParams srp)
         PAR_ERROR EndReadout()
         #PAR_ERROR ReadoutLine(ReadoutLineParams rlp, MY_LOGICAL darkSubtract, unsigned short *dest)
         PAR_ERROR DumpLines(unsigned short noLines)
 
         # Temperature Related Commands
-        PAR_ERROR GetCCDTemperature(double &ccdTemp)
-        PAR_ERROR SetTemperatureRegulation(MY_LOGICAL enable, double setpoint)
-        PAR_ERROR QueryTemperatureStatus(MY_LOGICAL &enabled, double &ccdTemp, double &setpointTemp, double &percentTE)
-
+        PAR_ERROR GetCCDTemperature(double &ccdTemp) nogil
+        PAR_ERROR SetTemperatureRegulation(MY_LOGICAL enable, double setpoint) nogil
+        PAR_ERROR QueryTemperatureStatus(MY_LOGICAL &enabled, double &ccdTemp, double &setpointTemp, double &percentTE) nogil
         # Control Related Commands
         #PAR_ERROR ActivateRelay(CAMERA_RELAY relay, double time)
         #PAR_ERROR IsRelayActive(CAMERA_RELAY relay, MY_LOGICAL &active)
@@ -206,11 +205,10 @@ cdef extern from "csbigcam.h":
         PAR_ERROR InitializeShutter()
 
         # General Purpose Commands
-        PAR_ERROR EstablishLink()
-        string 	  GetCameraTypeString()
-        PAR_ERROR GetFullFrame(int &nWidth, int &nHeight)
-        PAR_ERROR GetFormattedCameraInfo(string &ciStr, MY_LOGICAL htmlFormat)
-
+        PAR_ERROR EstablishLink() nogil
+        string 	  GetCameraTypeString() nogil
+        PAR_ERROR GetFullFrame(int &nWidth, int &nHeight) nogil
+        PAR_ERROR GetFormattedCameraInfo(string &ciStr, MY_LOGICAL htmlFormat) nogil
         # Utility functions
         MY_LOGICAL 		CheckLink()
         unsigned short 	DegreesCToAD(double degC, MY_LOGICAL ccd)
@@ -218,9 +216,9 @@ cdef extern from "csbigcam.h":
 
         # CFW Functions
         CFW_MODEL_SELECT	GetCFWModel()
-        PAR_ERROR 			SetCFWModel(CFW_MODEL_SELECT cfwModel, CFW_COM_PORT comPort)
-        PAR_ERROR 			SetCFWPosition(CFW_POSITION position)
-        PAR_ERROR 			GetCFWPositionAndStatus(CFW_POSITION &position, CFW_STATUS &status)
+        PAR_ERROR 			SetCFWModel(CFW_MODEL_SELECT cfwModel, CFW_COM_PORT comPort) nogil
+        PAR_ERROR 			SetCFWPosition(CFW_POSITION position) nogil
+        PAR_ERROR 			GetCFWPositionAndStatus(CFW_POSITION &position, CFW_STATUS &status) nogil
         PAR_ERROR 			GetCFWMaxPosition(CFW_POSITION &position)
         CFW_ERROR 			GetCFWError()
         string 				GetCFWErrorString(CFW_ERROR err)

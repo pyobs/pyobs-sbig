@@ -24,8 +24,9 @@ _T = TypeVar("_T")
 
 # SBIG SDK calls are blocking and are made directly on the event loop thread (see
 # _run_blocking). If the camera has gone unresponsive, they can hang indefinitely, so they're
-# bounded with a timeout rather than let a single dead camera freeze the whole module.
-_SDK_CALL_TIMEOUT = 5.0
+# bounded with a timeout rather than let a single dead camera freeze the whole module. The slowest
+# one measured on an STL-6303 is starting an exposure with 2.2s.
+_SDK_CALL_TIMEOUT = 10.0
 
 # the exposure-wait loop's own timeout needs to cover the actual exposure time plus some margin
 # for overhead -- exposure_time alone would be too tight.
@@ -85,11 +86,16 @@ class SbigCamera(CoolingRampMixin, BaseCamera, ICamera, IWindow, IBinning, ICool
         loop = asyncio.get_running_loop()
         future: asyncio.Future[None] = loop.create_future()
 
+        def _done() -> None:
+            # cancelled if the call returns only after the timeout
+            if not future.done():
+                future.set_result(None)
+
         def _wrapper() -> None:
             try:
                 func()
             finally:
-                loop.call_soon_threadsafe(future.set_result, None)
+                loop.call_soon_threadsafe(_done)
 
         threading.Thread(target=_wrapper, daemon=True).start()
         try:
@@ -253,15 +259,20 @@ class SbigCamera(CoolingRampMixin, BaseCamera, ICamera, IWindow, IBinning, ICool
                 # wait for it -- runs the whole poll loop as a single blocking call (see
                 # _run_blocking), rather than polling has_exposure_finished() every 10ms directly
                 # on the event loop
+                given_up = threading.Event()
+
                 def _wait() -> bool:
                     while not self._cam.has_exposure_finished():
-                        if abort_event.is_set():
+                        if abort_event.is_set() or given_up.is_set():
                             return True
                         time.sleep(0.01)
                     return False
 
                 exposure_timeout = exposure_time + _EXPOSURE_WAIT_MARGIN
-                aborted = await self._run_blocking_or_raise(_wait, timeout=exposure_timeout)
+                try:
+                    aborted = await self._run_blocking_or_raise(_wait, timeout=exposure_timeout)
+                finally:
+                    given_up.set()  # after a timeout, the thread would poll the camera forever
                 if aborted:
                     raise exc.AbortedError("Exposure aborted.")
 
