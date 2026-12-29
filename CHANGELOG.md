@@ -9,6 +9,8 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-30
+
 - Calls to the SBIG driver no longer block the whole module. Until now only the readout ran in parallel, so the module
   froze for about 4 s per frame on an STL-6303, and the timeouts for a hung camera could not work.
 - Only one call at a time goes to the driver. A call that waits more than 60 s for another one fails with an error.
