@@ -39,15 +39,16 @@ saturate from about 48,000 ADU above the bias on.
 These follow from the [unit report](050800532/README.md):
 
 - **The measured gain is 4% higher than the spec sheet:** 1.46 e-/ADU at 1x1, 2.39 at 2x2 and 2.37 at 3x3. Up to
-  pyobs-sbig 2.2.0 the module writes the values of the spec sheet (1.4 and 2.3).
+  pyobs-sbig 2.3.0 the module writes the values of the spec sheet (1.4 and 2.3).
 - **Keep binned frames below about 46,000 ADU above the bias.** Above that they saturate without reaching 65535 ADU (see
   [gain and linearity](050800532/README.md#gain-and-linearity-measured)).
 - **Wait 7 to 8 minutes between bright frames and bias or dark frames** (at -10 °C). Until then they still contain some
   of the light. Extra readouts do not help (see [afterglow](050800532/README.md#afterglow-measured)).
 - **Exposures shorter than 0.12 s are not possible.** The camera takes 0.12 s instead, without an error.
 - **Set the read noise per binning.** With the measured gains it is 13.3 e- at 1x1, 17.7 e- at 2x2 and 19.9 e- at 3x3,
-  so one value of `DET-RON` for all binnings is too low for binned frames. After pyobs-sbig 2.2.0 the module writes it per binning, so
-  leave it out of `fits_headers`, which would replace it.
+  so one value of `DET-RON` for all binnings is too low for binned frames. The module writes it per binning since
+  pyobs-sbig 2.3.0 (there still 12.8, 16.9 and 19.3 e-, from the gain of the spec sheet), so leave it out of
+  `fits_headers`, which would replace it.
 - **Cool as far as the season allows, and match the darks.** The dark signal drops by a factor of 6.5 between 0 and
   -20 °C. The cooler reached 38 °C below ambient at full power, so stay within about 34 °C.
 - **Wait after cooling.** The sensor goes 4 to 5 °C below a new setpoint and needs about 3 minutes to come back (see
@@ -61,7 +62,7 @@ These follow from the [unit report](050800532/README.md):
   "Frame Transfer CCD", 0.46 e-/ADU. Do not use its gain. The size of the main sensor comes from `full_frame`.
 - `camera_info` reports an ambient temperature of 25.00 °C while the sensor was at 7 °C with the cooler off. The value
   looks like a fixed number and not a measurement (inferred).
-- After pyobs-sbig 2.2.0, `Sbig6303eCamera` writes the gain and read noise measured on 050800532 as `DET-GAIN` and
+- After pyobs-sbig 2.3.0, `Sbig6303eCamera` writes the gain and read noise measured on 050800532 as `DET-GAIN` and
   `DET-RON`, per binning. For another unit, set both in `fits_headers`, which replaces them for all binnings.
 - `tools/characterize.py temperature` starts at 10 °C by default. If the sensor is colder than that with the cooler
   off, the step waits forever. Give the temperatures with `--temperatures`.
