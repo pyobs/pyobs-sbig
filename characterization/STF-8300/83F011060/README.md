@@ -208,7 +208,7 @@ To do:
 - **Gain at 2x2 and 3x3.** This needs a dimmer light, because with the minimum exposure of 0.1 s, the binned frames
   saturate at much shorter times (the ladder would have too few points).
 - **Full well**: expose until the signal saturates, with a ladder up to 100% of full scale.
-- **`pixels` step**: noisy and hot pixels from a stack of dark frames (not implemented).
+- **`pixels` step**: noisy and hot pixels from a stack of dark frames (not run on this unit).
 - **`cooling` step**: step response and stability of the regulator (not implemented).
 
 Open questions:

@@ -1,0 +1,35 @@
+{
+ "model": "STL-6303",
+ "serial": "050800532",
+ "info": {
+  "Camera Type": "STL without ABG",
+  "Camera Name": "SBIG STL-6303 3 CCD Camera",
+  "Firmware Version": "2.20",
+  "Serial Number": "050800532",
+  "A/D Resolution": "16 Bits",
+  "External Tracker": "Can be used",
+  "CCD Temperature": "0.19 Degrees C",
+  "Ambient Temp.": "25.00 Degrees C",
+  "Number of Pixels": "657 x 495",
+  "Pixel Size": "7.40 x 7.40 microns",
+  "Electronic Gain": "0.46 e-/ADU",
+  "CCD Type": "Frame Transfer CCD",
+  "Electronic Shutter": "No",
+  "Frame Buffer": "No",
+  "Driver Info": "libsbigudrv Ver 4.74-LINUX",
+  "SBIGCam Class": "Version 1.33"
+ },
+ "full_frame": [
+  0,
+  0,
+  3072,
+  2048
+ ],
+ "roi": 1024,
+ "cooling": {
+  "enabled": false,
+  "temp": 0.18901872786513252,
+  "setpoint": 0.18901872786513252,
+  "power": 0.0
+ }
+}

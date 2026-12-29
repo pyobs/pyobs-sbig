@@ -6,6 +6,7 @@ unit of that model, and one subfolder per unit, named after its serial number, w
 | Model | Units |
 |---|---|
 | [SBIG STF-8300](STF-8300/README.md) | [83F011060](STF-8300/83F011060/README.md) |
+| [SBIG STL-6303](STL-6303/README.md) | [050800532](STL-6303/050800532/README.md) |
 
 ## Layout
 
@@ -19,6 +20,7 @@ characterization/
       *.csv            the same data as tables
       meta.json        camera info as reported by the driver, and the serial number
       images/          plots
+      masks/           bad pixel masks per binning (1 = bad), written by the mask step
       frames/          512x512 FITS cutouts (not kept in git)
 ```
 
@@ -61,5 +63,16 @@ uv run --with matplotlib python tools/characterize.py report
 Not produced by the script: `leak.jsonl` (covered and uncovered dark frames, taken with a short ad-hoc script that used
 the `Camera` class of `tools/characterize.py`).
 
-Not implemented yet: the `pixels` step (noisy pixels from a stack of dark frames) and the `cooling` step (response of
+Bad pixel masks come from two steps. `pixels` takes stacks of 10 full dark frames of 1 s and 300 s per binning at -10 °C
+and saves the median and the noise of every pixel in `frames/`. With `--light` it takes two light levels instead, to
+find pixels with a wrong response. `mask` needs no camera and writes `masks/bpm_bin<n>.fits.fz`. The masks have the
+orientation of the driver, so add `--flip` if the pyobs module is configured with `flip: True`:
+
+```bash
+uv run python tools/characterize.py pixels
+uv run python tools/characterize.py pixels --light
+uv run python tools/characterize.py mask --flip
+```
+
+Not implemented yet: the `cooling` step (response of
 the regulator). See the [unit report](STF-8300/83F011060/README.md#not-done-and-open-questions) for what is open.

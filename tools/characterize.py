@@ -27,7 +27,11 @@ curve of the flat step):
 * ``short``: signal vs. exposure time from 0 s up to 2 s with a steady light source, to find the shortest exposure the
   camera really does and whether the effective exposure time differs from the requested one (shutter timing). A
   reference exposure is repeated between the points to follow the light.
-* ``pixels``: (not implemented) temporal noise of every pixel from a stack of bias frames.
+* ``pixels``: stacks of full dark frames per binning at one stable temperature, with a short and a long exposure time.
+  The median and the temporal noise of every pixel are saved in ``frames/``. With ``--light`` the shutter is opened and
+  the stacks are taken at a low and a high level of a steady light source instead (for pixels with a wrong response).
+* ``mask``: bad pixel masks (``masks/``) from the saved stacks of the ``pixels`` step. Needs no camera, so the
+  thresholds can be changed without new frames. Use ``--flip`` if the pyobs module is configured with ``flip: True``.
 * ``cooling``: (not implemented) step response and stability of the TE regulator.
 * ``report``: plots (in ``images/``) and a CSV file for every JSON lines file, from the measured data. Needs no camera
   (matplotlib is not a dependency of the project: ``uv run --with matplotlib python tools/characterize.py report``).
@@ -77,6 +81,16 @@ LINEAR_MAX_FRACTION = 0.6  # bias and rate are fitted below this level
 FIT_MAX_FRACTION = 0.75  # the photon transfer fit uses signals below this fraction of full scale
 HISTORY_RUNS = [(1.0, 3), (30.0, 3), (60.0, 3), (30.0, 2), (60.0, 2), (1.0, 3)]  # (exposure in s, frames)
 HISTORY_REPEATS = 2
+PIXEL_TARGET_C = -10
+PIXEL_EXPOSURES_S = [1.0, 300.0]
+PIXEL_FRAMES = 10
+PIXEL_LIGHT_LEVELS = {"low": 0.15, "high": 0.5}  # fractions of full scale
+MASK_BLOCK = 64  # side of the blocks for the local background, and length of the column segments, in pixels
+MASK_OFFSET_SIGMA = 5.0  # short dark: deviation from the background, in units of the noise of one frame
+MASK_HOT_SIGMA = 100.0  # long minus short dark: the same units; warm pixels below it are left to the dark frame
+MASK_NOISE_FACTOR = 3.0  # temporal noise compared to the median pixel
+MASK_COLUMN_SIGMA = 3.0  # median of a column segment, in units of the noise of one frame
+MASK_RESPONSE = 0.2  # deviation of the response to light from the local background
 READOUT_FRAMES = 3
 BINNINGS = [1, 2, 3]
 BIAS_EXPOSURE_S = 0.0
@@ -347,9 +361,9 @@ def run_temperature(cam: Camera, out: Output, temperatures: list[int], exposures
         warm_up(cam, out, ambient)
 
 
-def flat_ladder(cam: Camera, binning: int) -> tuple[list[float], float]:
-    """Exposure times (s) that cover FLAT_RANGE of the full scale, from a probe of the light level, and the bias
-    estimate used for it (median of a dark frame of 1 s, since a 0 s frame is not a bias)."""
+def probe_light(cam: Camera, binning: int) -> tuple[float, float]:
+    """Light level in ADU/s, and the bias estimate used for it (median of a dark frame of 1 s, since a 0 s frame is not
+    a bias)."""
     bias = float(np.median(crop(cam.grab(1.0, False, binning))))
     t, rate = 0.5, 0.0
     for _ in range(5):
@@ -360,6 +374,13 @@ def flat_ladder(cam: Camera, binning: int) -> tuple[list[float], float]:
         if 0.2 * FULL_SCALE < level < 0.6 * FULL_SCALE:
             break
         t = float(np.clip(0.4 * (FULL_SCALE - bias) / rate, FLAT_MIN_EXPOSURE_S, FLAT_MAX_EXPOSURE_S))
+    return rate, bias
+
+
+def flat_ladder(cam: Camera, binning: int) -> tuple[list[float], float]:
+    """Exposure times (s) that cover FLAT_RANGE of the full scale, from a probe of the light level, and the bias
+    estimate used for it."""
+    rate, bias = probe_light(cam, binning)
     levels = np.geomspace(*FLAT_RANGE, FLAT_POINTS) * (FULL_SCALE - bias)
     exposures = [round(float(level / rate), 4) for level in levels]
     usable = [e for e in exposures if FLAT_MIN_EXPOSURE_S <= e <= FLAT_MAX_EXPOSURE_S]
@@ -590,6 +611,189 @@ def run_history(cam: Camera, out: Output, target: int, repeats: int) -> None:
                     previous = exposure
     finally:
         warm_up(cam, out, ambient)
+
+
+def stack_path(out: Output, kind: str, binning: int, label: str) -> Path:
+    return out.folder / "frames" / f"pixels_{kind}_bin{binning}_{label}.fits"
+
+
+def pixel_noise(data: np.ndarray) -> np.ndarray:
+    """Temporal noise of every pixel of a stack (frames first): standard deviation without the highest value, so that a
+    cosmic ray in one frame does not make a pixel noisy, scaled to the standard deviation of Gaussian noise."""
+
+    def trimmed(values: np.ndarray) -> np.ndarray:
+        return np.sort(values, axis=0)[:-1].std(axis=0, dtype=np.float32)
+
+    scale = float(np.median(trimmed(np.random.default_rng(1).normal(size=(len(data), 100_000)))))
+    # in strips of rows, to limit the memory
+    strips = np.array_split(np.arange(data.shape[1]), max(1, data.shape[1] // 256))
+    return np.concatenate([trimmed(data[:, r[0] : r[-1] + 1]) for r in strips]) / np.float32(scale)
+
+
+def take_stack(
+    cam: Camera, out: Output, kind: str, binning: int, label: str, exposure: float, frames: int, target: int
+) -> None:
+    """Takes full frames and saves the median and the temporal noise of every pixel (in the orientation of the
+    driver)."""
+    light = kind == "flat"
+    cam.grab(min(exposure, 1.0), light, binning, full=True)  # first frame after a setting change is discarded
+    stack, temps = [], []
+    for _ in range(frames):
+        stack.append(cam.grab(exposure, light, binning, full=True))
+        temps.append(cam.temperature())
+    data = np.array(stack)
+    median = np.median(data, axis=0).astype(np.float32)
+    noise = pixel_noise(data)
+    header = fits.Header()
+    header["EXPTIME"] = exposure
+    header["XBINNING"] = binning
+    header["YBINNING"] = binning
+    header["DET-TEMP"] = float(np.mean(temps))
+    header["DET-TSET"] = target
+    header["NFRAMES"] = frames
+    header["DATE"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S")
+    fits.HDUList(
+        [fits.PrimaryHDU(median, header), fits.ImageHDU(noise, name="NOISE")],
+    ).writeto(stack_path(out, kind, binning, label), overwrite=True)
+    record = {
+        "time": time.time(),
+        "kind": kind,
+        "label": label,
+        "binning": binning,
+        "exposure": exposure,
+        "frames": frames,
+        "target": target,
+        "temp_min": min(temps),
+        "temp_max": max(temps),
+        "power": cam.power(),
+        "level_median": float(np.median(median)),
+        "noise_median": float(np.median(noise)),
+        "frame_medians": [float(np.median(f)) for f in stack],
+    }
+    out.write("pixels", record)
+    print(
+        f"  binning {binning} {kind} {label}: {frames} x {exposure:g} s, T={min(temps):.1f}..{max(temps):.1f} degC, "
+        f"level {record['level_median']:.1f} ADU, noise {record['noise_median']:.2f} ADU",
+        flush=True,
+    )
+
+
+def run_pixels(
+    cam: Camera, out: Output, target: int, binnings: list[int], exposures: list[float], frames: int, light: bool
+) -> None:
+    """Stacks of full frames for the bad pixel masks: darks, or with ``light`` two levels of a steady light source."""
+    ambient = round(cam.temperature())
+    try:
+        print(f"Cooling to {target} degC ...", flush=True)
+        ramp_to(cam, out, target)
+        wait_stable(cam, out, target, f"stabilize {target}")
+        for binning in binnings:
+            if not light:
+                for exposure in exposures:
+                    take_stack(cam, out, "dark", binning, f"t{exposure:g}", exposure, frames, target)
+                continue
+            rate, bias = probe_light(cam, binning)
+            for label, level in PIXEL_LIGHT_LEVELS.items():
+                exposure = round(level * (FULL_SCALE - bias) / rate, 4)
+                if not FLAT_MIN_EXPOSURE_S <= exposure <= FLAT_MAX_EXPOSURE_S:
+                    print(f"  binning {binning} flat {label}: {exposure:g} s is outside the limits, skipping.")
+                    continue
+                take_stack(cam, out, "flat", binning, label, exposure, frames, target)
+    finally:
+        warm_up(cam, out, ambient)
+
+
+def local_background(data: np.ndarray) -> np.ndarray:
+    """Median of MASK_BLOCK x MASK_BLOCK blocks, interpolated linearly to every pixel."""
+
+    def centers(size: int) -> tuple[list[np.ndarray], np.ndarray]:
+        parts = np.array_split(np.arange(size), max(1, round(size / MASK_BLOCK)))
+        return parts, np.array([p.mean() for p in parts])
+
+    (rows, y), (cols, x) = centers(data.shape[0]), centers(data.shape[1])
+    blocks = np.array([[np.median(data[r[0] : r[-1] + 1, c[0] : c[-1] + 1]) for c in cols] for r in rows])
+    wide = np.array([np.interp(np.arange(data.shape[1]), x, row) for row in blocks])
+    return np.array([np.interp(np.arange(data.shape[0]), y, col) for col in wide.T]).T
+
+
+def bad_columns(excess: np.ndarray, limit: float) -> np.ndarray:
+    """Marks segments of MASK_BLOCK pixels along a column whose median deviates by more than ``limit``."""
+    bad = np.zeros(excess.shape, bool)
+    for rows in np.array_split(np.arange(excess.shape[0]), max(1, round(excess.shape[0] / MASK_BLOCK))):
+        part = slice(rows[0], rows[-1] + 1)
+        bad[part] = np.abs(np.median(excess[part], axis=0)) > limit
+    return bad
+
+
+def find_bad_pixels(
+    short: tuple[np.ndarray, np.ndarray],
+    long: tuple[np.ndarray, np.ndarray],
+    flats: tuple[np.ndarray, np.ndarray] | None,
+) -> dict[str, np.ndarray]:
+    """Bad pixels by criterion. ``short`` and ``long`` are the median and the noise of the dark stacks, ``flats`` the
+    medians of the flat stacks at the low and the high level."""
+    noise = float(np.median(short[1]))
+    offset = short[0] - local_background(short[0])
+    dark = long[0] - short[0]
+    dark = dark - local_background(dark)
+    bad = {
+        "offset": np.abs(offset) > MASK_OFFSET_SIGMA * noise,
+        "hot": dark > MASK_HOT_SIGMA * noise,
+        "noisy": (short[1] > MASK_NOISE_FACTOR * noise) | (long[1] > MASK_NOISE_FACTOR * np.median(long[1])),
+        "column": bad_columns(offset, MASK_COLUMN_SIGMA * noise) | bad_columns(dark, MASK_COLUMN_SIGMA * noise),
+    }
+    if flats is not None:
+        light = flats[1].astype(np.float64) - flats[0]  # the difference has no bias and no dark offset
+        bad["response"] = np.abs(light / local_background(light) - 1) > MASK_RESPONSE
+    return bad
+
+
+def run_mask(out: Output, binnings: list[int], exposures: list[float], flip: bool) -> None:
+    """Bad pixel masks (1 = bad) from the stacks of the ``pixels`` step, one file per binning."""
+
+    def load(kind: str, binning: int, label: str) -> tuple[np.ndarray, np.ndarray, fits.Header] | None:
+        path = stack_path(out, kind, binning, label)
+        if not path.exists():
+            return None
+        return np.asarray(fits.getdata(path)), np.asarray(fits.getdata(path, "NOISE")), fits.getheader(path)
+
+    (out.folder / "masks").mkdir(exist_ok=True)
+    for binning in binnings:
+        short = load("dark", binning, f"t{min(exposures):g}")
+        long = load("dark", binning, f"t{max(exposures):g}")
+        if short is None or long is None or min(exposures) == max(exposures):
+            print(f"  binning {binning}: dark stacks with two exposure times are missing, skipping.")
+            continue
+        low, high = load("flat", binning, "low"), load("flat", binning, "high")
+        flats = None if low is None or high is None else (low[0], high[0])
+        if flats is None:
+            print(f"  binning {binning}: no flat stacks, pixels with a wrong response are not in the mask.")
+        bad = find_bad_pixels(short[:2], long[:2], flats)
+        mask = np.any(list(bad.values()), axis=0)
+        header = fits.Header()
+        for key in ("DET-TEMP", "DET-TSET", "XBINNING", "YBINNING", "NFRAMES", "DATE"):
+            header[key] = long[2][key]
+        header["OBSTYPE"] = "BPM"
+        header["CCDSUM"] = f"{binning} {binning}"
+        header["EXPSHORT"] = (short[2]["EXPTIME"], "Exposure time of the short darks [s]")
+        header["EXPLONG"] = (long[2]["EXPTIME"], "Exposure time of the long darks [s]")
+        header["FLATS"] = (flats is not None, "Response to light checked")
+        header["FLIPX"] = (flip, "Image flipped along first axis, like the frames")
+        data = np.ascontiguousarray(np.flip(mask, axis=0) if flip else mask).astype(np.uint8)
+        path = out.folder / "masks" / f"bpm_bin{binning}.fits.fz"
+        fits.HDUList([fits.PrimaryHDU(), fits.CompImageHDU(data, header, name="BPM")]).writeto(path, overwrite=True)
+        record = {
+            "time": time.time(),
+            "binning": binning,
+            "flip": flip,
+            "flats": flats is not None,
+            "bad": int(mask.sum()),
+            "bad_frac": float(mask.mean()),
+            **{f"bad_{name}": int(m.sum()) for name, m in bad.items()},
+        }
+        out.write("mask", record)
+        counts = ", ".join(f"{name} {m.sum()}" for name, m in bad.items())
+        print(f"  binning {binning}: {mask.sum()} bad pixels ({mask.mean():.3%}): {counts}. Wrote {path}", flush=True)
 
 
 def export_csv(folder: Path) -> list[Path]:
@@ -828,6 +1032,7 @@ def main() -> None:
             "flat",
             "short",
             "pixels",
+            "mask",
             "cooling",
             "report",
         ],
@@ -835,7 +1040,9 @@ def main() -> None:
     parser.add_argument("--model", help="camera model, default from the driver")
     parser.add_argument("--serial", help="serial number, default from the driver")
     parser.add_argument("--out", default="characterization", help="root folder, results go to <out>/<model>/<serial>")
-    parser.add_argument("--folder", type=Path, help="unit folder for the report step, if there is more than one")
+    parser.add_argument(
+        "--folder", type=Path, help="unit folder for the report and mask steps, if there is more than one"
+    )
     parser.add_argument("--roi", type=int, default=DEFAULT_ROI, help="side of the centered window in unbinned pixels")
     parser.add_argument("--binnings", type=int, nargs="+", help="default: 1 2 3, and only 1 for the flat step")
     parser.add_argument("--temperatures", type=int, nargs="+", default=TEMPERATURES)
@@ -843,18 +1050,39 @@ def main() -> None:
     parser.add_argument(
         "--exposures", type=float, nargs="+", default=DARK_EXPOSURES, help="dark times, temperature step"
     )
-    parser.add_argument("--target-temp", type=int, default=DARK_TARGET_C, help="setpoint in degC, dark step")
+    parser.add_argument(
+        "--target-temp",
+        type=int,
+        help=f"setpoint in degC, default: {DARK_TARGET_C} for the dark and history steps, {PIXEL_TARGET_C} for pixels",
+    )
     parser.add_argument("--ladder", type=float, nargs="+", default=DARK_LADDER, help="exposure times, dark step")
     parser.add_argument(
         "--short-exposures", type=float, nargs="+", default=SHORT_EXPOSURES_S, help="exposure times in s, short step"
     )
+    parser.add_argument(
+        "--pixel-exposures",
+        type=float,
+        nargs="+",
+        default=PIXEL_EXPOSURES_S,
+        help="dark times in s, pixels step; the mask step uses the shortest and the longest",
+    )
+    parser.add_argument("--frames", type=int, default=PIXEL_FRAMES, help="frames per stack, pixels step")
+    parser.add_argument("--light", action="store_true", help="pixels step with the shutter open and a light source")
+    parser.add_argument("--flip", action="store_true", help="mask step: flip in y, like the module with flip: True")
     args = parser.parse_args()
+    if args.frames < 5:
+        parser.error("--frames must be at least 5 for the noise of single pixels")
 
     if args.step == "report":
         # no camera needed, use the saved data
         make_report(Output(args.folder or find_report_folder(Path(args.out))))
         return
-    if args.step in ("pixels", "cooling"):
+    if args.step == "mask":
+        # no camera needed, use the saved stacks
+        folder = args.folder or find_report_folder(Path(args.out))
+        run_mask(Output(folder), args.binnings or BINNINGS, args.pixel_exposures, args.flip)
+        return
+    if args.step == "cooling":
         not_implemented(args.step)
 
     cam = Camera(args.roi)
@@ -885,11 +1113,14 @@ def main() -> None:
         elif args.step == "flat":
             run_flat(cam, out, args.binnings or [1])
         elif args.step == "dark":
-            run_dark(cam, out, args.target_temp, args.ladder)
+            run_dark(cam, out, DARK_TARGET_C if args.target_temp is None else args.target_temp, args.ladder)
         elif args.step == "history":
-            run_history(cam, out, args.target_temp, HISTORY_REPEATS)
+            run_history(cam, out, DARK_TARGET_C if args.target_temp is None else args.target_temp, HISTORY_REPEATS)
         elif args.step == "temperature":
             run_temperature(cam, out, args.temperatures, args.exposures)
+        elif args.step == "pixels":
+            target = PIXEL_TARGET_C if args.target_temp is None else args.target_temp
+            run_pixels(cam, out, target, args.binnings or BINNINGS, args.pixel_exposures, args.frames, args.light)
     finally:
         cam.close()
 
