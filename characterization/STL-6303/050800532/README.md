@@ -59,7 +59,7 @@ difference of a pair divided by √2. Data: [bias.csv](bias.csv).
 - In each series the level at 1x1 falls by about 1 ADU over the first 90 s.
 - The bias level rises when the sensor gets colder: 1035.1, 1037.7 and 1044.0 ADU at 0, -10 and -20 °C. The 1040.5 ADU
   at 7 °C do not fit this trend. The noise is 8.6, 8.4 and 8.3 ADU at these temperatures.
-- The configured `DET-RON` of 13.5 e- fits 1x1. Binned frames have more noise in electrons.
+- The `DET-RON` of 13.5 e- configured at the time fits 1x1. Binned frames have more noise in electrons.
 
 ## Readout (measured)
 

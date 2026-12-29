@@ -41,7 +41,8 @@ These follow from the [unit report](050800532/README.md):
 - **Gain has not been measured yet.** The values in the driver (1.4 and 2.3 e-/ADU) are the ones of the spec sheet. All
   numbers in electrons in these reports use them.
 - **Set the read noise per binning.** With the spec gains it is about 12.8 e- at 1x1 and 16.9 e- at 2x2, so one value of
-  `DET-RON` for all binnings is too low for binned frames.
+  `DET-RON` for all binnings is too low for binned frames. After pyobs-sbig 2.2.0 the module writes it per binning, so
+  leave it out of `fits_headers`, which would replace it.
 - **Cool as far as the season allows, and match the darks.** The dark signal drops by a factor of 6.5 between 0 and
   -20 °C.
 - **Wait after cooling.** The sensor goes 4 to 5 °C below a new setpoint and needs about 3 minutes to come back (see
@@ -55,7 +56,8 @@ These follow from the [unit report](050800532/README.md):
   "Frame Transfer CCD", 0.46 e-/ADU. Do not use its gain. The size of the main sensor comes from `full_frame`.
 - `camera_info` reports an ambient temperature of 25.00 °C while the sensor was at 7 °C with the cooler off. The value
   looks like a fixed number and not a measurement (inferred).
-- `Sbig6303eCamera` writes `DET-GAIN` 1.4 at 1x1 and 2.3 for every other binning.
+- `Sbig6303eCamera` writes `DET-GAIN` 1.4 at 1x1 and 2.3 for every other binning, and after pyobs-sbig 2.2.0 also
+  `DET-RON` 12.8, 16.9 and 19.3 e- at 1x1, 2x2 and 3x3.
 - `tools/characterize.py temperature` starts at 10 °C by default. If the sensor is colder than that with the cooler
   off, the step waits forever. Give the temperatures with `--temperatures`.
 

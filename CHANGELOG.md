@@ -14,6 +14,8 @@ Entries for releases before this file existed were generated from commit subject
   so `camera_info` keeps what was collected and raises only if nothing came back.
 - `tools/characterize.py` and a first characterization of an STF-8300 in `characterization/`.
 - `pixels` and `mask` steps in `tools/characterize.py`: stacks of full frames and bad pixel masks per binning.
+- `Sbig6303eCamera` writes `DET-RON` for the current binning, next to `DET-GAIN`. Remove `DET-RON` from `fits_headers`
+  in the config, it would replace the new value.
 
 ## [2.2.0] - 2026-11-17
 

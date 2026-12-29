@@ -22,8 +22,7 @@ This is an example configuration for a SBIG-6303E camera::
       'INSTRUME': ['sbig', 'Name of instrument']
       'DET-PIXL': [0.009, 'Size of detector pixels (square) [mm]']
       'DET-NAME': ['KAF-6303E', 'Name of detector']
-      'DET-RON': [13.5, 'Detector readout noise [e-]']
-      'DET-SATU': [100000, 'Detector saturation limit [e-]']
+      'DET-SATU': [90000, 'Detector saturation limit [e-]']
       'DET-DARK': [0.3, 'Detector dark current [e-/s]']
 
     # opto-mechanical centre

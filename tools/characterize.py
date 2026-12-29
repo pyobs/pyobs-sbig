@@ -264,6 +264,7 @@ def run_bias(cam: Camera, out: Output, binnings: list[int], exposure_s: float) -
     """Bias level and read noise per binning, from pairs of dark frames."""
     for binning in binnings:
         cam.grab(exposure_s, False, binning)  # first frame after a setting change is discarded
+        stats: dict[str, float] = {}
         for i in range(BIAS_PAIRS):
             a = cam.grab(exposure_s, False, binning)
             b = cam.grab(exposure_s, False, binning)
