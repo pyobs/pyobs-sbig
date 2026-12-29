@@ -269,11 +269,14 @@ class SbigCamera(CoolingRampMixin, BaseCamera, ICamera, IWindow, IBinning, ICool
                     return False
 
                 exposure_timeout = exposure_time + _EXPOSURE_WAIT_MARGIN
+                finished = False
                 try:
-                    aborted = await self._run_blocking_or_raise(_wait, timeout=exposure_timeout)
+                    finished = not await self._run_blocking_or_raise(_wait, timeout=exposure_timeout)
                 finally:
                     given_up.set()  # after a timeout, the thread would poll the camera forever
-                if aborted:
+                    if not finished:
+                        await self._cancel_exposure()
+                if not finished:
                     raise exc.AbortedError("Exposure aborted.")
 
                 # finish exposure
@@ -322,6 +325,14 @@ class SbigCamera(CoolingRampMixin, BaseCamera, ICamera, IWindow, IBinning, ICool
                 # return FITS image
                 log.info("Readout finished.")
                 return img
+
+    async def _cancel_exposure(self) -> None:
+        """End an exposure that will not be read out. The camera would keep the shutter open for the rest of the
+        requested exposure time otherwise."""
+        try:
+            await self._run_blocking_or_raise(self._cam.end_exposure)
+        except Exception as e:
+            log.warning("Could not end the exposure, the shutter may still be open: %s", e)
 
     async def _abort_exposure(self) -> None:
         """Abort the running exposure. Should be implemented by derived class.

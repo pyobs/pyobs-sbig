@@ -14,6 +14,8 @@ Entries for releases before this file existed were generated from commit subject
 - Only one call at a time goes to the driver. A call that waits more than 60 s for another one fails with an error.
 - `set_filter` waits for a running exposure before it asks for the filter position, also if the filter is already in
   place.
+- Aborting an exposure closes the shutter. It stayed open until the requested exposure time was over or the next exposure
+  started.
 - After a timeout, the module stops asking the camera for the exposure or filter status.
 - Errors while checking an exposure show the message of the driver instead of a `TypeError`, and errors without a message
   show their number.
