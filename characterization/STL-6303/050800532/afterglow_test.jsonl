@@ -1,0 +1,4 @@
+{"time": 1798581857.8481805, "run": "run1", "mode": "wait", "readouts_before": 0, "since_light_s": 150.0315306186676, "level": 31184.0, "median": 683.0, "base": 654.0, "excess": 29.0, "temp": -9.787817267811569}
+{"time": 1798582032.4631257, "run": "run2", "mode": "slow", "readouts_before": 8, "since_light_s": 150.02312779426575, "level": 31091.0, "median": 680.0, "base": 654.0, "excess": 26.0, "temp": -10.20308403673608}
+{"time": 1798582207.097724, "run": "run3", "mode": "fast", "readouts_before": 28, "since_light_s": 150.04654383659363, "level": 31164.0, "median": 680.0, "base": 654.0, "excess": 26.0, "temp": -10.20308403673608}
+{"time": 1798582381.7276642, "run": "run4", "mode": "wait", "readouts_before": 0, "since_light_s": 150.03460335731506, "level": 31130.0, "median": 680.0, "base": 654.0, "excess": 26.0, "temp": -10.20308403673608}

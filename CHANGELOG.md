@@ -9,6 +9,15 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-29
+
+- `Sbig6303eCamera` writes the measured gain of an STL-6303 (1.46, 2.39 and 2.37 e-/ADU at 1x1, 2x2 and 3x3) as
+  `DET-GAIN` instead of the values from the spec sheet (1.4 and 2.3). `DET-RON` follows from it and is
+  now 13.3, 17.7 and 19.9 e- (2.3.0: 12.8, 16.9 and 19.3 e-).
+- `afterglow` step in `tools/characterize.py`: how long dark frames still show the light of bright frames before them.
+
+## [2.3.0] - 2026-12-29
+
 - `SBIGCam.camera_type` (model string) and `SBIGCam.camera_info` (dict with serial number, firmware and more) in the
   binding. `GetFormattedCameraInfo` fails with `Bad Parameter` on the STF-8300 after it has written the serial number,
   so `camera_info` keeps what was collected and raises only if nothing came back.

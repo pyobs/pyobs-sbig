@@ -8,18 +8,17 @@ from .sbigfiltercamera import SbigFilterCamera
 
 log = logging.getLogger(__name__)
 
-# gain [e-/ADU] from the spec sheet, read noise [e-] measured on serial 050800532 (in ADU, converted with that gain),
-# see characterization/STL-6303
-GAIN = {(1, 1): 1.4}
-GAIN_BINNED = 2.3
-READ_NOISE = {(1, 1): 12.8, (2, 2): 16.9, (3, 3): 19.3}
+# gain [e-/ADU] and read noise [e-], measured on serial 050800532, see characterization/STL-6303
+GAIN = {(1, 1): 1.46, (2, 2): 2.39, (3, 3): 2.37}
+GAIN_BINNED = 2.3  # spec sheet, for other binnings
+READ_NOISE = {(1, 1): 13.3, (2, 2): 17.7, (3, 3): 19.9}
 
 
 class Sbig6303eCamera(SbigFilterCamera):
     """A pyobs module for SBIG6303e cameras.
 
-    Writes ``DET-GAIN`` and ``DET-RON`` for the current binning. A value in ``fits_headers`` replaces them for all
-    binnings.
+    Writes ``DET-GAIN`` and ``DET-RON`` for the current binning, as measured on one STL-6303. A value in
+    ``fits_headers`` replaces them for all binnings.
     """
 
     __module__ = "pyobs_sbig"
