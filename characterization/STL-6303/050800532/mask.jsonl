@@ -1,3 +1,3 @@
-{"time": 1798544385.2531788, "binning": 1, "flip": true, "flats": false, "bad": 62392, "bad_frac": 0.009916941324869791, "bad_offset": 3316, "bad_hot": 25867, "bad_noisy": 53564, "bad_column": 2560}
-{"time": 1798544385.421166, "binning": 2, "flip": true, "flats": false, "bad": 31129, "bad_frac": 0.019791285196940105, "bad_offset": 1823, "bad_hot": 23398, "bad_noisy": 19510, "bad_column": 1280}
-{"time": 1798544385.4958065, "binning": 3, "flip": true, "flats": false, "bad": 30791, "bad_frac": 0.04408993539222874, "bad_offset": 984, "bad_hot": 28237, "bad_noisy": 11522, "bad_column": 1240}
+{"time": 1798574148.4799225, "binning": 1, "flip": true, "flats": true, "bad": 62660, "bad_frac": 0.009959538777669271, "bad_offset": 3316, "bad_hot": 25867, "bad_noisy": 53564, "bad_column": 2560, "bad_response": 274}
+{"time": 1798574148.8765042, "binning": 2, "flip": true, "flats": true, "bad": 31205, "bad_frac": 0.01983960469563802, "bad_offset": 1823, "bad_hot": 23398, "bad_noisy": 19510, "bad_column": 1280, "bad_response": 80}
+{"time": 1798574149.0471885, "binning": 3, "flip": true, "flats": true, "bad": 31225, "bad_frac": 0.0447113842558651, "bad_offset": 984, "bad_hot": 28237, "bad_noisy": 11522, "bad_column": 1240, "bad_response": 713}

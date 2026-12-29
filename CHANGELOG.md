@@ -14,6 +14,9 @@ Entries for releases before this file existed were generated from commit subject
   so `camera_info` keeps what was collected and raises only if nothing came back.
 - `tools/characterize.py` and a first characterization of an STF-8300 in `characterization/`.
 - `pixels` and `mask` steps in `tools/characterize.py`: stacks of full frames and bad pixel masks per binning.
+- `afterglow` step in `tools/characterize.py`: how long dark frames still show the light of bright frames before them.
+- `Sbig6303eCamera` writes the measured gain of an STL-6303 (1.46, 2.39 and 2.37 e-/ADU at 1x1, 2x2 and 3x3) as
+  `DET-GAIN` instead of the values from the spec sheet (1.4 and 2.3).
 - `Sbig6303eCamera` writes `DET-RON` for the current binning, next to `DET-GAIN`. Remove `DET-RON` from `fits_headers`
   in the config, it would replace the new value.
 

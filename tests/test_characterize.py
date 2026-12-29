@@ -1,4 +1,4 @@
-"""Run the pixels and mask steps of tools/characterize.py against a simulated camera."""
+"""Run the pixels, mask and afterglow steps of tools/characterize.py against a simulated camera."""
 
 import importlib.util
 import json
@@ -125,3 +125,46 @@ def test_flip_is_the_first_axis_like_in_the_module(char: ModuleType, out: Any) -
 def test_mask_without_stacks_writes_nothing(char: ModuleType, out: Any) -> None:
     char.run_mask(out, [1], [1.0, 300.0], False)
     assert not list((out.folder / "masks").iterdir())
+
+
+class GlowingCamera(FakeCamera):
+    """Keeps 1% of the last light and loses it with TAU seconds, on a clock that the exposures move forward."""
+
+    TAU = 60.0
+    CYCLE_S = 5.0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.now = 1000.0
+        self.glow = 0.0
+        self.shutters: list[bool] = []
+
+    def grab(self, exposure_s: float, shutter: bool, binning: int = 1, full: bool = False) -> np.ndarray:
+        data = super().grab(exposure_s, shutter, binning, full)
+        self.shutters.append(shutter)
+        self.now += exposure_s + self.CYCLE_S
+        if shutter:
+            self.glow = 0.01 * float(np.median(data))
+        else:
+            self.glow *= np.exp(-(exposure_s + self.CYCLE_S) / self.TAU)
+            data = (data + self.glow).astype(np.uint16)
+        return data
+
+
+def test_afterglow_fades(char: ModuleType, out: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    cam = GlowingCamera()
+    monkeypatch.setattr(char.time, "time", lambda: cam.now)
+    char.run_afterglow(cam, out, -10, 3)
+    records = out.read("afterglow")
+    reference = [r for r in records if r["since_light_s"] is None]
+    assert len(reference) == char.AFTERGLOW_REFERENCES and records[: len(reference)] == reference
+    assert not any(cam.shutters[: len(reference) + 1])  # no light before the reference frames
+    for run, (_, duration) in char.AFTERGLOW_RUNS.items():
+        rows = [r for r in records if r["run"] == run]
+        excess = [r["median"] - r["base"] for r in rows]
+        assert rows[0]["since_light_s"] == pytest.approx(15.0)
+        assert rows[-1]["since_light_s"] >= duration
+        assert excess[0] > 100
+        assert excess[4] / excess[0] == pytest.approx(np.exp(-60 / cam.TAU), abs=0.05)
+        assert abs(excess[-1]) < 3
+    assert cam.warmed_up and cam.temp == 7.0

@@ -21,7 +21,9 @@ async def expose(monkeypatch: pytest.MonkeyPatch, binning: tuple[int, int], **kw
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("binning, gain, read_noise", [((1, 1), 1.4, 12.8), ((2, 2), 2.3, 16.9), ((3, 3), 2.3, 19.3)])
+@pytest.mark.parametrize(
+    "binning, gain, read_noise", [((1, 1), 1.46, 13.3), ((2, 2), 2.39, 17.7), ((3, 3), 2.37, 19.9)]
+)
 async def test_gain_and_read_noise(
     monkeypatch: pytest.MonkeyPatch, binning: tuple[int, int], gain: float, read_noise: float
 ) -> None:

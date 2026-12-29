@@ -74,5 +74,13 @@ uv run python tools/characterize.py pixels --light
 uv run python tools/characterize.py mask --flip
 ```
 
-Not implemented yet: the `cooling` step (response of
-the regulator). See the [unit report](STF-8300/83F011060/README.md#not-done-and-open-questions) for what is open.
+`afterglow` shows how long dark frames still contain light from bright frames before them. It takes reference dark frames
+first, then bright frames of a steady light source, then 10 s dark frames for 10 to 15 minutes, once at a normal flat
+level and once overexposed, at -10 °C and 3x3. Keep the sensor dark for some minutes before it.
+
+```bash
+uv run python tools/characterize.py afterglow
+```
+
+Not implemented yet: the `cooling` step (response of the regulator). See the
+[unit report](STF-8300/83F011060/README.md#not-done-and-open-questions) for what is open.

@@ -32,6 +32,9 @@ curve of the flat step):
   the stacks are taken at a low and a high level of a steady light source instead (for pixels with a wrong response).
 * ``mask``: bad pixel masks (``masks/``) from the saved stacks of the ``pixels`` step. Needs no camera, so the
   thresholds can be changed without new frames. Use ``--flip`` if the pyobs module is configured with ``flip: True``.
+* ``afterglow``: dark frames one after another following bright frames of a steady light source, to see how long the
+  sensor still shows the light. Once with a normal flat level and once overexposed, at one stable temperature. The
+  reference dark frames are taken before any light, so keep the sensor dark for some minutes before the step.
 * ``cooling``: (not implemented) step response and stability of the TE regulator.
 * ``report``: plots (in ``images/``) and a CSV file for every JSON lines file, from the measured data. Needs no camera
   (matplotlib is not a dependency of the project: ``uv run --with matplotlib python tools/characterize.py report``).
@@ -84,6 +87,12 @@ HISTORY_REPEATS = 2
 PIXEL_TARGET_C = -10
 PIXEL_EXPOSURES_S = [1.0, 300.0]
 PIXEL_FRAMES = 10
+AFTERGLOW_BINNING = 3  # fast readout
+AFTERGLOW_DARK_S = 10.0  # long enough to collect the charge that is released
+AFTERGLOW_REFERENCES = 5
+AFTERGLOW_BRIGHT_FRAMES = 5
+# run: level of the bright frames as a fraction of full scale, and how long it is followed in s
+AFTERGLOW_RUNS = {"flat": (0.5, 600.0), "overexposed": (3.0, 900.0)}
 PIXEL_LIGHT_LEVELS = {"low": 0.15, "high": 0.5}  # fractions of full scale
 MASK_BLOCK = 64  # side of the blocks for the local background, and length of the column segments, in pixels
 MASK_OFFSET_SIGMA = 5.0  # short dark: deviation from the background, in units of the noise of one frame
@@ -704,6 +713,54 @@ def run_pixels(
         warm_up(cam, out, ambient)
 
 
+def run_afterglow(cam: Camera, out: Output, target: int, binning: int) -> None:
+    """Level of dark frames after bright frames vs. time, relative to dark frames from before any light."""
+    ambient = round(cam.temperature())
+
+    def dark(run: str, base: float | None, light_end: float | None) -> tuple[float, float]:
+        data = crop(cam.grab(AFTERGLOW_DARK_S, False, binning))
+        now, level = time.time(), float(np.median(data))
+        since = None if light_end is None else now - light_end  # until the end of the readout
+        record = {
+            "time": now,
+            "run": run,
+            "binning": binning,
+            "exposure": AFTERGLOW_DARK_S,
+            "temp": cam.temperature(),
+            "since_light_s": since,
+            "median": level,
+            "mean": float(data.mean()),
+            "base": base,
+        }
+        out.write("afterglow", record)
+        return level, since or 0.0
+
+    try:
+        print(f"Cooling to {target} degC ...", flush=True)
+        ramp_to(cam, out, target)
+        wait_stable(cam, out, target, f"stabilize {target}")
+        cam.grab(AFTERGLOW_DARK_S, False, binning)  # discard
+        base = float(np.median([dark("reference", None, None)[0] for _ in range(AFTERGLOW_REFERENCES)]))
+        rate, bias = probe_light(cam, binning)
+        for run, (level, duration) in AFTERGLOW_RUNS.items():
+            exposure = float(np.clip(level * (FULL_SCALE - bias) / rate, FLAT_MIN_EXPOSURE_S, FLAT_MAX_EXPOSURE_S))
+            frames = [crop(cam.grab(exposure, True, binning)) for _ in range(AFTERGLOW_BRIGHT_FRAMES)]
+            light_end = time.time()
+            print(
+                f"  {run}: {len(frames)} x {exposure:.3f} s, level {np.median(frames[-1]):.0f} ADU, "
+                f"reference dark {base:.1f} ADU",
+                flush=True,
+            )
+            if run == list(AFTERGLOW_RUNS)[-1]:
+                print("  The light is no longer needed.", flush=True)
+            since = 0.0
+            while since < duration:
+                value, since = dark(run, base, light_end)
+                print(f"    {since:5.0f} s: {value - base:+.1f} ADU", flush=True)
+    finally:
+        warm_up(cam, out, ambient)
+
+
 def local_background(data: np.ndarray) -> np.ndarray:
     """Median of MASK_BLOCK x MASK_BLOCK blocks, interpolated linearly to every pixel."""
 
@@ -858,6 +915,7 @@ def make_report(out: Output) -> None:
     bias, readout, temp = out.read("bias"), out.read("readout"), out.read("temperature")
     temp = [r for r in temp if "bias_noise_adu" in r]
     dark, history, flat, short = out.read("dark"), out.read("history"), out.read("flat"), out.read("short")
+    afterglow = [r for r in out.read("afterglow") if r["since_light_s"] is not None]
     templog = out.read("templog")
 
     if bias:
@@ -1001,6 +1059,27 @@ def make_report(out: Output) -> None:
         grid(ax)
         save(fig, "short.png")
 
+    if afterglow:
+        fig, ax = plt.subplots(figsize=(8, 4.2))
+        starts = [
+            i for i, r in enumerate(afterglow) if i == 0 or r["since_light_s"] < afterglow[i - 1]["since_light_s"]
+        ]
+        for start, stop in zip(starts, [*starts[1:], len(afterglow)], strict=True):
+            rows = afterglow[start:stop]
+            ax.plot(
+                [r["since_light_s"] for r in rows],
+                [r["median"] - r["base"] for r in rows],
+                "o-",
+                ms=3,
+                label=f"{rows[0]['run'].replace('_', ' ')}, {rows[0]['temp']:.0f} degC",
+            )
+        ax.set_yscale("symlog", linthresh=1.0)
+        ax.set_xlabel("time since the last bright frame [s]")
+        ax.set_ylabel("dark frame above the reference [ADU]")
+        ax.legend()
+        grid(ax)
+        save(fig, "afterglow.png")
+
     written += export_csv(out.folder)
     for path in written:
         print(f"Wrote {path}")
@@ -1034,6 +1113,7 @@ def main() -> None:
             "short",
             "pixels",
             "mask",
+            "afterglow",
             "cooling",
             "report",
         ],
@@ -1045,7 +1125,12 @@ def main() -> None:
         "--folder", type=Path, help="unit folder for the report and mask steps, if there is more than one"
     )
     parser.add_argument("--roi", type=int, default=DEFAULT_ROI, help="side of the centered window in unbinned pixels")
-    parser.add_argument("--binnings", type=int, nargs="+", help="default: 1 2 3, and only 1 for the flat step")
+    parser.add_argument(
+        "--binnings",
+        type=int,
+        nargs="+",
+        help=f"default: 1 2 3, only 1 for the flat step, {AFTERGLOW_BINNING} for afterglow (uses the first one given)",
+    )
     parser.add_argument("--temperatures", type=int, nargs="+", default=TEMPERATURES)
     parser.add_argument("--exposure", type=float, default=BIAS_EXPOSURE_S, help="exposure time in s, bias step")
     parser.add_argument(
@@ -1054,7 +1139,8 @@ def main() -> None:
     parser.add_argument(
         "--target-temp",
         type=int,
-        help=f"setpoint in degC, default: {DARK_TARGET_C} for the dark and history steps, {PIXEL_TARGET_C} for pixels",
+        help=f"setpoint in degC, default: {DARK_TARGET_C} for the dark and history steps, {PIXEL_TARGET_C} for pixels "
+        "and afterglow",
     )
     parser.add_argument("--ladder", type=float, nargs="+", default=DARK_LADDER, help="exposure times, dark step")
     parser.add_argument(
@@ -1122,6 +1208,9 @@ def main() -> None:
         elif args.step == "pixels":
             target = PIXEL_TARGET_C if args.target_temp is None else args.target_temp
             run_pixels(cam, out, target, args.binnings or BINNINGS, args.pixel_exposures, args.frames, args.light)
+        elif args.step == "afterglow":
+            target = PIXEL_TARGET_C if args.target_temp is None else args.target_temp
+            run_afterglow(cam, out, target, (args.binnings or [AFTERGLOW_BINNING])[0])
     finally:
         cam.close()
 
